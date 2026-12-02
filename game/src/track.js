@@ -124,7 +124,6 @@
     var seg = useB ? [a, b] : [c, a];
     var pr = useB ? dab : dca;
     var sBase = useB ? CL.cum[best] : CL.cum[(best - 1 + n) % n];
-    if (!useB && best === 0) sBase = CL.total - (CL.cum[1] - CL.cum[0]);
     var segLen = Math.hypot(seg[1][0] - seg[0][0], seg[1][1] - seg[0][1]) || 1;
     s = wrapS(sBase + pr.t * segLen);
     var np = pointAt(s);
@@ -172,6 +171,36 @@
     nearestS(690, 300).s
   ];
 
+  // A gate is a finite segment across the drivable corridor at its arc
+  // position: road width plus the curb tolerance, so a car must actually
+  // drive through the gate on the road — crossing the same arc position on
+  // the salt flats, or cutting the infield, does not count. The finish line
+  // is gate 0 in the same sense (arc position 0).
+  function gateSegment(s) {
+    var p = pointAt(s);
+    var tan = tangentAt(s);
+    var half = halfWidthAt(s) + 4;
+    var nx = -tan[1];
+    var ny = tan[0];
+    return {
+      ax: p[0] - nx * half, ay: p[1] - ny * half,
+      bx: p[0] + nx * half, by: p[1] + ny * half,
+      tangent: tan
+    };
+  }
+
+  // A car whose centre is inside a pond is in the water, not on a shoulder:
+  // the ponds are never part of the drivable surface.
+  function pointInPond(x, y) {
+    for (var i = 0; i < PONDS.length; i++) {
+      var p = PONDS[i];
+      var dx = (x - p.x) / p.rx;
+      var dy = (y - p.y) / p.ry;
+      if (dx * dx + dy * dy <= 1) return true;
+    }
+    return false;
+  }
+
   // The wet patch: the inside lane of the S-bend's first (right-hand) curve.
   // Inside of a right-hander is the right of travel = positive lateral.
   var WET_S0 = nearestS(545, 145).s;
@@ -189,7 +218,9 @@
     if (!inRange(s, WET_S0, WET_S1)) return false;
     var half = halfWidthAt(s);
     var wetW = wetFraction(lap) * half * 2;
-    return lateral >= half - wetW;
+    // Wet only on the asphalt inside lane: the spill ends at the inside
+    // road edge, so salt beyond the shoulder is never wet.
+    return lateral >= half - wetW && lateral <= half;
   }
 
   function inSBend(s) {
@@ -262,6 +293,8 @@
     wetFraction: wetFraction,
     isWet: isWet,
     inSBend: inSBend,
-    inRange: inRange
+    inRange: inRange,
+    gateSegment: gateSegment,
+    pointInPond: pointInPond
   };
 })(typeof window !== 'undefined' ? window : globalThis);

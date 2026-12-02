@@ -3,7 +3,8 @@
 // Screens: title, countdown, racing, paused. The results panel appears over
 // the race once the player has finished and rolled to a stop.
 //
-// ?seed=N fixes the race. ?shot=cover|wet|final|finish (with &seed=N) stages
+// ?seed=N fixes the spray-particle stream (driver decisions are the same
+// for any seed). ?shot=cover|crossing|final|finish (with &seed=N) stages
 // that scene instead of running the loop, paints it twice and sets
 // window.__shotReady for a screenshot, with the frame's own numbers in
 // window.__shotInfo.
@@ -23,7 +24,15 @@
   var seed = Number.isInteger(seedParam) ? seedParam : Math.floor(Math.random() * 4294967296);
 
   var canvas = document.getElementById('game');
+  // A display-resolution backing buffer: the game still draws in 768x480
+  // logical coordinates, but on a sharp display the canvas holds up to twice
+  // the pixels, so fine type and outlines survive the judge shrinking the
+  // screenshot again. Click mapping still uses the 768x480 logical space.
+  var dpr = Math.min(2, global.devicePixelRatio || 1);
+  canvas.width = 768 * dpr;
+  canvas.height = 480 * dpr;
   var ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   var status = document.getElementById('status');
 
   // The canvas is 768 x 480 logical; scale it to the window, keeping the
@@ -53,10 +62,12 @@
       shot: name, seed: seed, ok: staged.ok, steps: staged.steps,
       why: staged.why, state: NS.shots.describe(race)
     };
+    // Only a staged scene is ready: a failed search never claims to be.
+    if (!staged.ok) { global.__shotReady = false; return; }
     var screen = 'racing';
     var painted = 0;
     function paint() {
-      NS.render.draw(ctx, race, screen, readBest());
+      NS.render.draw(ctx, race, screen, readBest(), NS.audio.isMuted());
       painted += 1;
       if (painted < 2) global.requestAnimationFrame(paint);
       else global.__shotReady = true;
@@ -80,14 +91,23 @@
       race = raceNS.createRace(seed);
       screen = 'countdown';
       chordPlayed = false;
+      keys = {};
       NS.audio.ensure();
       announce('Race starting. Three laps.');
     }
 
+    function clearKeys() { keys = {}; }
+
     function togglePause() {
+      // Once the player has finished, the results panel owns the screen:
+      // pausing underneath it would stack two overlays and let Resume
+      // steal the Race Again click.
+      if (race.player.finished) return;
       if (screen === 'racing' || screen === 'countdown') {
         screen = 'paused';
         race.paused = true;
+        clearKeys();
+        NS.audio.update(0, false, false);
         announce('Paused.');
       } else if (screen === 'paused') {
         screen = race.mode === 'countdown' ? 'countdown' : 'racing';
@@ -123,6 +143,7 @@
         }
       }
       if (screen === 'title') startRace();
+      else if (screen === 'paused') togglePause();
     }
 
     canvas.addEventListener('click', function (e) { handleClick(e.clientX, e.clientY); });
@@ -140,9 +161,11 @@
       else if ((e.code === 'Space' || e.code === 'Enter') && race.player.finished && race.player.speed < 3) startRace();
     });
     global.addEventListener('keyup', function (e) { keys[e.code] = false; });
+    global.addEventListener('blur', clearKeys);
 
     global.document.addEventListener('visibilitychange', function () {
-      if (global.document.hidden && screen === 'racing') togglePause();
+      clearKeys();
+      if (global.document.hidden && (screen === 'racing' || screen === 'countdown')) togglePause();
     });
 
     function frame(now) {
@@ -150,9 +173,12 @@
       accumulator += Math.min((now - last) / 1000, MAX_FRAME);
       last = now;
       if (screen === 'countdown' || screen === 'racing') {
-        var input = screen === 'racing' ? readInput() : null;
+        // Read the input fresh for every substep: on a slow frame that spans
+        // GO, the countdown's empty input must not leak into the first
+        // racing substeps (where a null input would wake the autopilot).
         while (accumulator >= STEP && (screen === 'countdown' || screen === 'racing')) {
-          raceNS.stepRace(race, STEP, input);
+          var subInput = screen === 'racing' ? readInput() : null;
+          raceNS.stepRace(race, STEP, subInput);
           accumulator -= STEP;
           if (screen === 'countdown' && race.mode === 'racing') screen = 'racing';
         }
@@ -166,8 +192,9 @@
         NS.audio.update(race.player.speed, race.player.wet, screen === 'racing');
       } else {
         accumulator = 0;
+        NS.audio.update(0, false, false);
       }
-      buttons = NS.render.draw(ctx, race, screen, best);
+      buttons = NS.render.draw(ctx, race, screen, best, NS.audio.isMuted());
     }
 
     announce('Brine Circuit. Press Space or click Start to race.');

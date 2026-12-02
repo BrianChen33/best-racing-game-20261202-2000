@@ -7,7 +7,7 @@
 //
 // Play it: open game/index.html in a desktop browser (W/Up throttle,
 // S/Down brake, A/D or arrows steer, R restart, P pause). Screenshot scenes
-// are staged with ?shot=cover|wet|final|finish&seed=20261203.
+// are staged with ?shot=cover|crossing|final|finish&seed=20261203.
 // Serve it locally with `node serve.ts`, then open http://localhost:8080.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts

@@ -14,10 +14,12 @@
   // bravery. Mara is fastest but brakes early for the spill, which is the
   // player's visible passing opportunity there. sLane is the lane each rival
   // takes through the S-bend itself: Mara cuts the wet inside, the others
-  // stay on the dry outside.
+  // stay on the dry outside. Mara's inside lane (+17) sits inside the wet
+  // band from lap 2 on (the lap-2 band starts at lateral +7.4), so she is
+  // genuinely wet and spraying while the player runs the dry outside.
   var RIVALS = [
-    { name: 'MARA', color: '#e5484d', stripe: '#ffffff', skill: 0.98, lane: -4, sLane: 13, brakeEarly: 0.80 },
-    { name: 'KIP',  color: '#4c8dff', stripe: '#ffe14d', skill: 0.94, lane: -7, sLane: -8, brakeEarly: 1.0 },
+    { name: 'MARA', color: '#e5484d', stripe: '#ffffff', skill: 0.99, lane: -4, sLane: 17, brakeEarly: 0.80 },
+    { name: 'KIP',  color: '#4c8dff', stripe: '#ffffff', skill: 0.94, lane: -7, sLane: -8, brakeEarly: 1.0 },
     { name: 'SOL',  color: '#3dba6e', stripe: '#12351f', skill: 0.91, lane: -6, sLane: -8, brakeEarly: 1.0 }
   ];
 
@@ -45,37 +47,45 @@
     var diff = angleDiff(want, car.heading);
     car.steerTarget = clamp(diff * 2.2, -1, 1);
 
-    // Corner speed: two targets, so a following car is not punished for
-    // being behind. Brake for the slowest the road asks for inside the
-    // braking distance; accelerate for the limit 20 px ahead. A car brakes
-    // at the same place as the car in front, just later in time.
-    var brakeDist = (car.speed * car.speed) / (2 * 55) + 10;
-    var brakeTarget = 100;
-    for (var s = car.s; s < car.s + brakeDist; s += 10) {
-      brakeTarget = Math.min(brakeTarget, track.cornerSpeedAt(track.wrapS(s)));
+    // Corner speed: find the slowest the road asks for ahead and how far
+    // away it is, then brake when the distance left to that corner is inside
+    // the braking distance to its speed. Accelerate only for the limit 20 px
+    // ahead. Braking always wins: a car already faster than the corner ahead
+    // needs brakes even when the short lookahead still says go.
+    var ahead = 300;
+    var minSpeed = 100;
+    var minDist = ahead;
+    for (var s = car.s; s < car.s + ahead; s += 10) {
+      var cs = track.cornerSpeedAt(track.wrapS(s));
+      if (cs < minSpeed) { minSpeed = cs; minDist = s - car.s; }
     }
-    var accelTarget = track.cornerSpeedAt(track.wrapS(car.s + 20));
-    brakeTarget *= car.skill;
-    accelTarget *= car.skill;
+    minSpeed *= car.skill;
     if (car.brakeEarly < 1 && track.inRange(car.s, track.wrapS(track.wetS0 - 100), track.wetS0)) {
-      brakeTarget *= car.brakeEarly;
+      minSpeed *= car.brakeEarly;
+    }
+    var needDist = Math.max(0, (car.speed * car.speed - minSpeed * minSpeed) / (2 * 55));
+    var brakeTarget = (minDist <= needDist + 12) ? minSpeed : 100;
+    var accelTarget = track.cornerSpeedAt(track.wrapS(car.s + 20)) * car.skill;
+    if (car.brakeEarly < 1 && track.inRange(car.s, track.wrapS(track.wetS0 - 100), track.wetS0)) {
       accelTarget *= car.brakeEarly;
     }
     // In the wet patch itself, hold a little back: the inside line is short
-    // but slippery, so flat-out usually costs the gain on exit.
+    // but slippery, so flat-out usually costs the gain on exit. The AI cap
+    // is 55 px/s; the wet drag in driving.js takes the rest, from slip.
     if (car.wet) {
-      brakeTarget = Math.min(brakeTarget, 45);
-      accelTarget = Math.min(accelTarget, 45);
+      brakeTarget = Math.min(brakeTarget, 55);
+      accelTarget = Math.min(accelTarget, 55);
     }
-    if (car.speed < accelTarget - 2) { car.throttle = true; car.brake = false; }
-    else if (car.speed > brakeTarget + 5) { car.throttle = false; car.brake = true; }
+    if (car.speed > brakeTarget + 2) { car.throttle = false; car.brake = true; }
+    else if (car.speed < accelTarget - 2) { car.throttle = true; car.brake = false; }
     else { car.throttle = false; car.brake = false; }
   }
 
-  // The player's autopilot (screenshot mode and the finish roll-out): the same
-  // driver, but it takes the dry outside line through the S-bend — wide and
-  // grippy beats the short wet inside when the leader brakes for the spill —
-  // and cuts the west hairpin tight on the inside.
+  // The player's autopilot (screenshot mode only): the same driver, but it
+  // takes the dry outside line through the S-bend — wide and grippy beats
+  // the short wet inside when the leader brakes for the spill — and cuts
+  // the west hairpin tight on the inside. (The finish roll-out is not the
+  // autopilot: a finished car just brakes to a stop, in race.js.)
   function autopilotPlayer(track, car, dt) {
     var s = car.s;
     var inS = track.inRange(s, track.wrapS(track.wetS0 - 40), track.wetS1);
@@ -88,21 +98,41 @@
     car.lane = savedLane;
   }
 
-  // A pursuing rival moves to a clear lane on the straight when the car ahead
-  // is close and slower. Called once per step for each AI car.
+  // A pursuing rival moves to a clear lane on a straight when the car ahead
+  // is close and slower. Called once per step for each AI car. Passing is a
+  // straight-line move only: no offset in the S-bend or when the road ahead
+  // asks for a slow corner, the nearest relevant car ahead decides it, the
+  // destination lane must be free and must fit on the road.
   function updatePassing(track, cars, car) {
     car.passOffset = 0;
     if (car.finished) return;
+    if (track.inRange(car.s, track.wrapS(track.wetS0 - 40), track.wetS1)) return;
+    if (track.cornerSpeedAt(track.wrapS(car.s + 60)) < 80) return;
+    var best = null;
+    var bestDu = Infinity;
     for (var i = 0; i < cars.length; i++) {
       var other = cars[i];
       if (other === car || other.finished) continue;
-      var du = other.u - car.u;
-      if (du > 0 && du < 55 && other.speed < car.speed + 6) {
-        // Other is just ahead: take the opposite side of its lane.
-        car.passOffset = other.lateral > 0 ? -14 : 14;
-        return;
+      // Wrapped distance, so traffic a lap apart still counts as ahead.
+      var du = track.wrapS(other.u - car.u);
+      if (du > 0 && du < 55 && du < bestDu && other.speed < car.speed) {
+        best = other;
+        bestDu = du;
       }
     }
+    if (!best) return;
+    var target = best.lateral > 0 ? -14 : 14;
+    var half = track.halfWidthAt(car.s);
+    if (Math.abs(car.lane + target) > half - 9) return;
+    for (var j = 0; j < cars.length; j++) {
+      var o = cars[j];
+      if (o === car || o === best) continue;
+      var duo = track.wrapS(o.u - car.u);
+      if (duo > track.total - 15 || duo < 70) {
+        if (Math.abs(o.lateral - (car.lane + target)) < 16) return;
+      }
+    }
+    car.passOffset = target;
   }
 
   NS.opponents = {

@@ -12,7 +12,7 @@ Brine Circuit — a top-down racing game around a coastal saltworks. Race three 
 open game/index.html
 ```
 
-Open `game/index.html` in a desktop browser (or serve `game/` with any static server). W / Up: throttle, S / Down: brake, A D / arrows: steer, R: restart, P: pause, M: mute. Screenshot scenes are staged with `?shot=cover|wet|final|finish&seed=20261203`.
+Open `game/index.html` in a desktop browser (or serve `game/` with any static server). W / Up: throttle, S / Down: brake, A D / arrows: steer, R: restart, P: pause, M: mute. Screenshot scenes are staged with `?shot=cover|crossing|final|finish&seed=20261203`.
 
 ---
 
