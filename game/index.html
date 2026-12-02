@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brine Circuit — a saltworks racing game</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #101623; }
+  body { display: flex; align-items: center; justify-content: center; }
+  #game { display: block; touch-action: none; background: #ede6d0; }
+  /* Read aloud, never shown: the status line screen readers announce. */
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>
+</head>
+<body>
+<canvas id="game" width="768" height="480" aria-label="Brine Circuit: race three laps around a coastal saltworks. W to accelerate, S to brake, A and D to steer."></canvas>
+<p id="status" role="status" aria-live="polite"></p>
+<script src="./src/track.js"></script>
+<script src="./src/driving.js"></script>
+<script src="./src/opponents.js"></script>
+<script src="./src/race.js"></script>
+<script src="./src/render.js"></script>
+<script src="./src/audio.js"></script>
+<script src="./src/shots.js"></script>
+<script src="./src/main.js"></script>
+</body>
+</html>
